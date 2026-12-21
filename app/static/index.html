@@ -1,0 +1,113 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">T</span> Twiggy <b>Genie</b></div>
+    <div id="who" class="who hidden">
+      <span id="who-text"></span>
+      <button id="edit-profile" class="link">Profile</button>
+      <button id="logout" class="link">Log out</button>
+    </div>
+  </header>
+
+  <!-- Sign in -->
+  <main id="auth" class="auth">
+    <section class="card auth-card">
+      <h1>Order food by just asking.</h1>
+      <p class="muted">Genie searches, fills your cart, and only orders after you say yes.
+        It never adds a dish that breaks your diet or has your allergens.</p>
+      <div class="tabs">
+        <button data-tab="guest" class="tab active">Try now</button>
+        <button data-tab="login" class="tab">Log in</button>
+        <button data-tab="signup" class="tab">Sign up</button>
+      </div>
+
+      <form id="form-guest" class="form">
+        <p class="muted small">A fresh demo account with the profile you pick.</p>
+        <div class="row">
+          <label>City <select name="city" class="city"></select></label>
+          <label>Diet <select name="diet" class="diet"></select></label>
+        </div>
+        <fieldset class="allergens"><legend>Allergies</legend></fieldset>
+        <label>Budget (₹) <input name="budget" type="number" min="50" value="500"></label>
+        <button class="primary">Start ordering</button>
+      </form>
+
+      <form id="form-login" class="form hidden">
+        <label>Email <input name="email" type="email" required autocomplete="username"></label>
+        <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="primary">Log in</button>
+      </form>
+
+      <form id="form-signup" class="form hidden">
+        <div class="row">
+          <label>Name <input name="name" maxlength="100"></label>
+          <label>Email <input name="email" type="email" required autocomplete="username"></label>
+        </div>
+        <label>Password (8+ characters) <input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+        <label>Delivery address <input name="address" maxlength="300" placeholder="Flat, street, area"></label>
+        <div class="row">
+          <label>City <select name="city" class="city"></select></label>
+          <label>Diet <select name="diet" class="diet"></select></label>
+        </div>
+        <fieldset class="allergens"><legend>Allergies</legend></fieldset>
+        <label>Default budget (₹) <input name="budget" type="number" min="50" value="500"></label>
+        <button class="primary">Create account</button>
+      </form>
+      <p id="auth-error" class="error"></p>
+    </section>
+  </main>
+
+  <!-- App -->
+  <main id="app" class="app hidden">
+    <section class="chat card">
+      <div id="messages" class="messages"></div>
+      <div id="suggestions" class="suggestions"></div>
+      <form id="composer" class="composer">
+        <button type="button" id="mic" class="icon" title="Speak (Hindi or English)" aria-label="Speak">🎤</button>
+        <input id="input" autocomplete="off" placeholder="e.g. something spicy under ₹300 in 30 minutes" maxlength="2000">
+        <button type="button" id="speaker" class="icon" title="Read replies aloud" aria-label="Read replies aloud">🔇</button>
+        <button id="send" class="primary">Send</button>
+      </form>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h2>Cart</h2>
+        <div id="cart" class="cart"><p class="muted">Empty. Ask Genie for something.</p></div>
+      </section>
+      <section class="card">
+        <h2>Order tracking</h2>
+        <div id="tracking"><p class="muted">No active order.</p></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Profile editor -->
+  <dialog id="profile-dialog" class="card">
+    <form id="form-profile" class="form" method="dialog">
+      <h2>Your profile</h2>
+      <label>Name <input name="name" maxlength="100"></label>
+      <label>Delivery address <input name="address" maxlength="300"></label>
+      <div class="row">
+        <label>City <select name="city" class="city"></select></label>
+        <label>Diet <select name="diet" class="diet"></select></label>
+      </div>
+      <fieldset class="allergens"><legend>Allergies</legend></fieldset>
+      <label>Default budget (₹) <input name="budget" type="number" min="50"></label>
+      <div class="row end">
+        <button value="cancel" formnovalidate class="ghost">Cancel</button>
+        <button id="save-profile" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
