@@ -8,9 +8,10 @@ from pathlib import Path
 
 import pytest
 
-# Point the app at a throwaway SQLite file before anything imports it.
+# Point the app at a throwaway SQLite file before anything imports it, or at a separate
+# test database (e.g. on Postgres) when TEST_DATABASE_URL is set. Never the real one.
 _DB = Path(tempfile.mkdtemp()) / "test.db"
-os.environ["DATABASE_URL"] = f"sqlite:///{_DB}"
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_DB}"
 
 
 def _free_port() -> int:

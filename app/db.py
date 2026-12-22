@@ -141,8 +141,18 @@ class Order(Base):
     restaurant: Mapped[Restaurant] = relationship()
 
 
-_connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=_connect_args, pool_pre_ping=True)
+if DATABASE_URL.startswith("sqlite"):
+    _connect_args = {"check_same_thread": False}
+elif "-pooler." in DATABASE_URL:
+    # Neon's pooled endpoint is PgBouncer in transaction mode: a server-side prepared
+    # statement made on one backend may be gone on the next, so don't let psycopg make them.
+    _connect_args = {"prepare_threshold": None}
+else:
+    _connect_args = {}
+# pre_ping + recycle: Neon suspends idle databases and drops their connections, so test each
+# connection before use and never keep one longer than 5 minutes.
+engine = create_engine(DATABASE_URL, connect_args=_connect_args, pool_pre_ping=True,
+                       pool_recycle=300)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
