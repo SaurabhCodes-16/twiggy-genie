@@ -63,10 +63,16 @@ def server():
     srv = uvicorn.Server(config)
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
-    for _ in range(100):
-        if srv.started:
-            break
+    deadline = time.time() + 30
+    while not srv.started and time.time() < deadline:
         time.sleep(0.05)
-    yield f"http://127.0.0.1:{PORT}"
+    assert srv.started, "test server did not start within 30 s"
+    base = f"http://127.0.0.1:{PORT}"
+    # Warm up with a generous timeout: the first request pays for lazy imports and DB
+    # connections, which on a busy machine took longer than httpx's 5 s default.
+    import httpx
+
+    httpx.get(f"{base}/api/health", timeout=30).raise_for_status()
+    yield base
     srv.should_exit = True
     thread.join(timeout=5)
