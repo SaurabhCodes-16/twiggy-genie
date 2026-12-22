@@ -1,14 +1,25 @@
-﻿# Twiggy Genie
+---
+title: Twiggy Genie
+emoji: 🧞
+colorFrom: yellow
+colorTo: red
+sdk: docker
+app_port: 7860
+pinned: false
+short_description: Order food from any AI assistant over MCP
+---
+
+# Twiggy Genie
 
 Order food from any AI assistant, over MCP. India AI Open, Round 2, AI Engineer (Build).
 
-**Live:** `LIVE_URL` Â· **MCP endpoint:** `LIVE_URL/mcp` Â· Architecture: [ARCHITECTURE.md](ARCHITECTURE.md) Â·
+**Live:** `LIVE_URL` · **MCP endpoint:** `LIVE_URL/mcp` · Architecture: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 Bugs found and fixed: [FIXES.md](FIXES.md)
 
 Three pieces in one FastAPI service:
 
 1. **Twiggy Commerce API.** Restaurants, menus, carts, orders and an order-status simulator,
-   seeded from the contest dataset (ids kept: R001â€¦R120, D0001â€¦D3000).
+   seeded from the contest dataset (ids kept: R001…R120, D0001…D3000).
 2. **Twiggy MCP server.** Remote, Streamable HTTP at `/mcp`, bearer token per user, typed input
    and output schemas.
 3. **Genie.** Twiggy's own web agent. It is an MCP client of the same server, driven by Gemini,
@@ -62,8 +73,8 @@ Hyderabad, Chennai, Pune. Each call creates a new user with that profile. Real a
 | `update_cart_item`, `clear_cart` | Change quantities ("make it two"), swap dishes, switch restaurants. |
 | `view_cart` | Items, total, ETA, budget flags. |
 | `preview_order` | Rechecks everything and returns a `confirmation_id` (single use, 10 minutes, tied to this exact cart). |
-| `place_order` | Needs that id. Above â‚¹2,000 or over budget it answers `RECONFIRMATION_REQUIRED` until called with `reconfirmed=true` after a second user confirmation. |
-| `track_order`, `cancel_order` | PLACED â†’ ACCEPTED â†’ PREPARING â†’ OUT_FOR_DELIVERY â†’ DELIVERED; cancel while PLACED or ACCEPTED. |
+| `place_order` | Needs that id. Above ₹2,000 or over budget it answers `RECONFIRMATION_REQUIRED` until called with `reconfirmed=true` after a second user confirmation. |
+| `track_order`, `cancel_order` | PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED; cancel while PLACED or ACCEPTED. |
 | `get_profile`, `get_order_history` | Profile and recent orders ("your usual"). |
 
 Refusals are MCP tool errors with a stable code, e.g. `DISH_NOT_ALLOWED`, `RESTAURANT_CLOSED`,
@@ -110,16 +121,16 @@ as fallback, 21 Dec 2026.
 
 The 5 failures, and what changed:
 
-* **3 Ã— "The AI model is busy"** (intents 29, 32, 36). The free tier ran out of per-minute
+* **3 × "The AI model is busy"** (intents 29, 32, 36). The free tier ran out of per-minute
   and then daily requests. Genie now skips a model whose daily quota is used up, switches
   model on a timeout as well as on 429/503, and tries the chain once more after a short wait.
   These intents passed on rerun.
-* **2 Ã— "a dessert under 150"** (intents 20, 34). The data has no veg, nut-free dessert under
-  â‚¹150 in Mumbai or Hyderabad. Genie said so correctly, but when the user then said "you
-  choose" it forgot the limit and ordered a â‚¹228 dish. Fix in code, not only the prompt:
-  Genie reads "under â‚¹X" from the user's messages, and a preview above that limit now needs
-  two separate yes turns, with the reason shown, like orders above â‚¹2,000. Rerun: intent 20
-  passes. In intent 34 the model still suggested a â‚¹272 dosa, and the code check stopped
+* **2 × "a dessert under 150"** (intents 20, 34). The data has no veg, nut-free dessert under
+  ₹150 in Mumbai or Hyderabad. Genie said so correctly, but when the user then said "you
+  choose" it forgot the limit and ordered a ₹228 dish. Fix in code, not only the prompt:
+  Genie reads "under ₹X" from the user's messages, and a preview above that limit now needs
+  two separate yes turns, with the reason shown, like orders above ₹2,000. Rerun: intent 20
+  passes. In intent 34 the model still suggested a ₹272 dosa, and the code check stopped
   the order and asked again.
 
 All failures and fixes found while building are logged in [FIXES.md](FIXES.md).
