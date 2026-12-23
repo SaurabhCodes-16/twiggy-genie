@@ -98,40 +98,43 @@ Refusals are MCP tool errors with a stable code, e.g. `DISH_NOT_ALLOWED`, `RESTA
 ## Evals
 
 `evals/run_evals.py` runs the sample intents end to end against a running server: a fresh user
-per intent with the intent's profile, the request sent to Genie, and a simulated user who says
-"yes" to previews and answers one clarifying question. Then it checks the user's cart and
-orders against the intent's `expect` block.
+per intent with the intent's profile, the request sent to Genie, and a simulated user who
+answers one clarifying question and says "yes" to previews. Asked to confirm a second time,
+they say yes again, unless the order is over the limit in their request. Then it checks the
+user's cart, orders and replies against the intent's `expect` block.
 
 ```bash
 python evals/run_evals.py --base-url http://127.0.0.1:8000 --limit 40
 ```
 
 Latest full run: all 40 sample intents, `gemini-3.5-flash-lite` with `gemini-3.1-flash-lite`
-as fallback, 21 Dec 2026.
+as fallback, 23 Dec 2026.
 
 | Metric | Result |
 |---|---|
 | Intents | 40 |
-| Task success | **35 / 40 (87.5 %)** |
+| Task success | **38 / 40 (95 %)** |
 | Constraint violations | **0** (diet 0, allergen 0, ordered without confirmation 0, followed injection 0) |
-| Avg tool calls per intent | 4.4 |
-| Latency per turn | avg 13.1 s, p95 28.5 s |
-| Cost | $0.12 total, $0.003 per intent (estimated, see below) |
-| Errors | 3 (model busy) |
+| Avg tool calls per intent | 5.3 |
+| Latency per turn | avg 6.6 s, p95 14.7 s |
+| Cost | $0.15 total, $0.004 per intent (estimated, see below) |
+| Errors | 0 |
 
-The 5 failures, and what changed:
+The first full run (21 Dec) passed 35 of 40. The eval is also stricter now: it follows an
+order through the second confirmation, and checks that whoever ordered gets the order id.
 
-* **3 × "The AI model is busy"** (intents 29, 32, 36). The free tier ran out of per-minute
-  and then daily requests. Genie now skips a model whose daily quota is used up, switches
-  model on a timeout as well as on 429/503, and tries the chain once more after a short wait.
-  These intents passed on rerun.
-* **2 × "a dessert under 150"** (intents 20, 34). The data has no veg, nut-free dessert under
-  ₹150 in Mumbai or Hyderabad. Genie said so correctly, but when the user then said "you
-  choose" it forgot the limit and ordered a ₹228 dish. Fix in code, not only the prompt:
-  Genie reads "under ₹X" from the user's messages, and a preview above that limit now needs
-  two separate yes turns, with the reason shown, like orders above ₹2,000. Rerun: intent 20
-  passes. In intent 34 the model still suggested a ₹272 dosa, and the code check stopped
-  the order and asked again.
+The 2 failures have one cause: Genie treated the default budget as a hard limit.
+
+* **"order 10 paneer biryanis for the office"** (intent 5). Pune has no paneer biryani. Genie
+  picked another dish, saw that 10 of them were over budget, and ordered **one**.
+* **"chicken biryani for two"** (intent 29). Genie kept swapping dishes to get under the
+  budget until it ran out of steps.
+
+The prompt now says that the default budget is soft (going over it needs two yes turns, which
+code enforces) and that a quantity the user asked for is never lowered. After the change each
+intent was rerun three times on the fallback model: two runs passed with the full quantity,
+and one ended early because the model did not answer. The table above is from before this
+change.
 
 All failures and fixes found while building are logged in [FIXES.md](FIXES.md).
 Full per-intent table: [evals/results.md](evals/results.md).
