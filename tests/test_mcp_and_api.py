@@ -110,3 +110,11 @@ def test_signup_login_and_profile(server):
 @pytest.mark.parametrize("path", ["/api/cart", "/api/orders", "/api/me"])
 def test_rest_needs_auth(server, path):
     assert httpx.get(f"{server}{path}").status_code == 401
+
+
+def test_page_files_are_revalidated_after_a_deploy(server):
+    for path in ("/", "/static/app.js", "/static/style.css"):
+        first = httpx.get(server + path)
+        assert first.headers["cache-control"] == "no-cache", path
+    again = httpx.get(server + path, headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
