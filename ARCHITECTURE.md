@@ -122,10 +122,13 @@ cart). Ordering itself is never the model's call alone: the gate above decides.
 * **Totals** are item prices only (no fees), so "under ₹300" is easy to check.
 * **Model choice.** `gemini-3.5-flash-lite` with thinking set to `MINIMAL`: tool calling is as
   good as the larger flash model on our intents, at about 1 s per call instead of tens of
-  seconds. `_stream` falls back to `GEMINI_FALLBACK_MODELS` on 429, 5xx or a timeout, but
-  only before the first chunk, so a reply is never shown twice. A model whose free-tier daily
+  seconds. `_stream` falls back to `GEMINI_FALLBACK_MODELS` on 429, 5xx or a timeout. If a
+  model dies mid-reply, a `text_reset` event drops the unfinished text first, so a reply is never
+  shown twice; tool calls run only after a response is complete, so none runs twice. A model whose free-tier daily
   quota is used up is skipped until its reset. If a turn fails anyway, its half-finished
   history is rolled back so the chat keeps working.
+* **A placed order is always confirmed.** If the reply after `place_order` lacks the order id, or
+  the model fails at that point, Genie writes the confirmation from the order data.
 * **Search tells the truth about empty results.** When dishes are hidden for diet or
   allergens, search says so in `note` ("2 matching dishes hidden: Veg Manchurian (contains
   soy)…"), so Genie explains the real reason instead of guessing "closed".

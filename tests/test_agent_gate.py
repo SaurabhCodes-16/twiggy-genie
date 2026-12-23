@@ -77,3 +77,11 @@ def test_timeouts_are_recognised():
     from app.agent import _is_timeout
     assert _is_timeout(httpx.ReadTimeout("slow"))
     assert not _is_timeout(ValueError("bad"))
+
+
+def test_a_silent_model_is_reported_as_busy():
+    import httpx
+    from app.chat import _friendly
+    wrapped = ExceptionGroup("task group", [httpx.ReadTimeout("slow")])
+    assert "busy" in _friendly(wrapped)
+    assert "busy" not in _friendly(ValueError("bad"))

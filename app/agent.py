@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import OrderedDict
@@ -40,6 +41,8 @@ from app.config import (
     PRICE_OUTPUT_PER_M,
 )
 
+log = logging.getLogger("twiggy.agent")
+
 MAX_STEPS = 8            # model calls per user turn
 MAX_CONVERSATIONS = 500  # kept in memory, oldest dropped first
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -55,6 +58,7 @@ _NOT_YES = re.compile(r"\b(no|nope|not|nahi|nahin|mat|don'?t|cancel|wait|stop|bu
 
 
 MODEL_TIMEOUT_MS = 25_000
+RESTART = object()  # yielded by Genie._stream when a model died mid-reply and another one takes over
 
 # Models whose free-tier DAILY quota is used up, and when to try them again. Without this,
 # every turn first waits on a model that will refuse anyway.
@@ -143,6 +147,10 @@ How to work
 - Search in the user's city. Use the filters: max_price for "under ₹X", max_eta_minutes for
   "in 30 minutes", min_spice 3+ for "spicy", veg_only for vegetarian requests.
 - "Under ₹X" means the whole cart total must be at most ₹X.
+- The default budget is a soft limit: going over it is allowed, the user just confirms twice.
+  Never lower a quantity the user asked for ("10", "for two") to fit it, also when you
+  replace the dish. Preview the full quantity and say that it is over budget.
+- Decide on the dishes and quantities first, then add them once. Don't try out carts.
 - The user's constraints (dish type, price limit, delivery time) hold for the whole chat until
   the user changes them. "You choose" means choose within them. If nothing fits, say so and
   offer the closest options, naming which limit each one breaks; never add one silently.
@@ -229,6 +237,13 @@ def gate(conv: Conversation, name: str, args: dict[str, Any], user_said_yes: boo
     return None
 
 
+def order_note(order: dict[str, Any]) -> str:
+    """The confirmation Genie gives when the model didn't give a usable one."""
+    items = ", ".join(f"{i['quantity']} x {i['name']}" for i in order["items"])
+    return (f"Your order is placed.\n\n- **Order ID:** {order['order_id']}\n- **Restaurant:** "
+            f"{order['restaurant_name']}\n- **Items:** {items}\n- **Total:** ₹{order['total']}")
+
+
 class Genie:
     def __init__(self) -> None:
         self._client: genai.Client | None = None
@@ -249,8 +264,9 @@ class Genie:
         """Stream one model response, yielding its parts.
 
         Overload (503) and rate-limit (429) errors usually arrive before the first chunk.
-        Then we move on to the next model in GEMINI_FALLBACK_MODELS. Once a chunk has
-        been streamed we don't switch, so the user never sees a reply twice."""
+        Then we move on to the next model in GEMINI_FALLBACK_MODELS. If a model dies after
+        its first chunk we yield RESTART and switch too: the caller drops the unfinished text.
+        That is safe because tool calls only run after a response is complete."""
         chain = [GEMINI_MODEL, *[m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]]
         chain = [m for m in chain if _exhausted_until.get(m, 0) <= time.time()] or chain
         models = chain + chain  # a second round, after a short wait, for per-minute limits
@@ -273,14 +289,18 @@ class Genie:
                 retryable = e.code in (429, 500, 502, 503, 504)
                 if e.code == 429:
                     _note_quota(model, str(e))
-                if started or not retryable or i == len(models) - 1:
+                if not retryable or i == len(models) - 1:
                     raise
+                if started:
+                    yield RESTART
                 await asyncio.sleep(0.5)
                 continue
             except Exception as e:
                 # A model that hangs is as useless as one that is overloaded: try the next one.
-                if started or not _is_timeout(e) or i == len(models) - 1:
+                if not _is_timeout(e) or i == len(models) - 1:
                     raise
+                if started:
+                    yield RESTART
                 continue
             usage["model_calls"] += 1
             usage["models"][model] = usage["models"].get(model, 0) + 1
@@ -331,12 +351,30 @@ class Genie:
                 thinking_config=types.ThinkingConfig(thinking_level=GEMINI_THINKING_LEVEL),
             )
 
+            said = ""  # the reply so far, over all model calls of this turn
+            placed: dict[str, Any] | None = None  # the order placed in this turn, if any
+            told_from = 0  # where in `said` the text after that order starts
             for _ in range(MAX_STEPS):
                 parts: list[types.Part] = []
-                async for part in self._stream(conv.history, config, usage):
-                    parts.append(part)
-                    if part.text and not part.thought:
-                        yield {"type": "text", "delta": part.text}
+                before = said
+                try:
+                    async for part in self._stream(conv.history, config, usage):
+                        if part is RESTART:
+                            parts, said = [], before
+                            yield {"type": "text_reset", "text": said}
+                            continue
+                        parts.append(part)
+                        if part.text and not part.thought:
+                            said += part.text
+                            yield {"type": "text", "delta": part.text}
+                except Exception:
+                    if placed is None:
+                        raise
+                    # The order exists, so "please try again" would be wrong. Confirm it below.
+                    log.exception("model failed after the order was placed")
+                    said = before
+                    yield {"type": "text_reset", "text": said}
+                    break
                 if not parts:
                     break
                 conv.history.append(types.Content(role="model", parts=parts))
@@ -357,12 +395,28 @@ class Genie:
                         payload = _result_payload(await mcp.call_tool(call.name, args))
                         yield {"type": "tool_result", "name": call.name, "ok": "error" not in payload,
                                "error": payload.get("error")}
+                        if call.name == "place_order" and "error" not in payload:
+                            placed, told_from = payload, len(said)
                         async for event in self._after_tool(conv, mcp, call.name, payload):
                             yield event
                     responses.append(types.Part.from_function_response(name=call.name, response=payload))
                 conv.history.append(types.Content(role="user", parts=responses))
             else:
                 yield {"type": "text", "delta": "\n(I stopped after too many steps. Please try again.)"}
+
+            if placed and placed["order_id"] not in said[told_from:]:
+                # The user must always learn that an order went through, whatever the model wrote.
+                note = order_note(placed)
+                reply = said[told_from:].strip()
+                if len(reply) >= 20:  # a real sentence that only lacks the order id: keep it
+                    yield {"type": "text", "delta": "\n\n" + note}
+                    note = reply + "\n\n" + note
+                else:  # nothing, or a stray token
+                    yield {"type": "text_reset", "text": said[:told_from]}
+                    yield {"type": "text", "delta": note}
+                if conv.history[-1].role == "model":
+                    conv.history.pop()
+                conv.history.append(types.Content(role="model", parts=[types.Part(text=note)]))
 
         usage["latency_ms"] = round((time.perf_counter() - started) * 1000)
         usage["cost_usd"] = round(usage["input_tokens"] / 1e6 * PRICE_INPUT_PER_M +

@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from google.genai import errors as genai_errors
 from pydantic import BaseModel, Field
 
-from app.agent import conversations, genie
+from app.agent import _is_timeout, conversations, genie
 from app.api import _token
 from app.auth import user_for_token
 from app.db import session_scope
@@ -61,7 +61,8 @@ def _root_cause(e: BaseException) -> BaseException:
 
 def _friendly(e: BaseException) -> str:
     cause = _root_cause(e)
-    if isinstance(cause, genai_errors.APIError) and cause.code in (429, 500, 502, 503, 504):
+    busy = isinstance(cause, genai_errors.APIError) and cause.code in (429, 500, 502, 503, 504)
+    if busy or _is_timeout(cause):
         return "The AI model is busy right now. Please send your message again in a moment."
     return f"Genie hit an error ({type(cause).__name__}). Please try again."
 

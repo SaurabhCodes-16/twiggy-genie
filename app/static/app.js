@@ -255,6 +255,10 @@ async function send(text) {
           bubble.innerHTML = markdown(reply);
           bubble.scrollIntoView({ block: "end" });
           break;
+        case "text_reset":  // a model died mid-reply; another one starts the answer again
+          reply = ev.text;
+          if (bubble) bubble.innerHTML = markdown(reply);
+          break;
         case "tool_call":
           pendingChips.push(addChip(trace, "", `${ev.name}(${Object.keys(ev.args).length ? "…" : ""})`, JSON.stringify(ev.args, null, 2)));
           break;
