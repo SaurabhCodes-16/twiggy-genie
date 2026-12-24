@@ -118,3 +118,8 @@ def test_page_files_are_revalidated_after_a_deploy(server):
         assert first.headers["cache-control"] == "no-cache", path
     again = httpx.get(server + path, headers={"If-None-Match": first.headers["etag"]})
     assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+
+
+def test_the_hosts_health_check_does_not_touch_the_database(server, monkeypatch):
+    monkeypatch.setattr("app.api.session_scope", lambda: pytest.fail("woke the database"))
+    assert httpx.get(f"{server}/api/ping").json() == {"ok": True}

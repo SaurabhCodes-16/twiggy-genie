@@ -1,0 +1,13 @@
+# Render Blueprint: one free Docker web service. The database is on Neon.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/ping   # does not touch the database, so Neon can sleep
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false              # entered in the Render dashboard
+      - key: DATABASE_URL
+        sync: false

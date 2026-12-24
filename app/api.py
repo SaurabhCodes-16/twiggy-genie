@@ -289,6 +289,13 @@ async def order_events(order_id: str, token: Token):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@router.get("/ping")
+def ping():
+    """For the host's health check. It must not touch the database: the host asks every few
+    seconds, and that would keep Neon awake until its free monthly hours run out."""
+    return {"ok": True}
+
+
 @router.get("/health")
 def health():
     with session_scope() as db:

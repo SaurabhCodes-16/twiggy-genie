@@ -1,8 +1,10 @@
-# One container: FastAPI app + MCP server + web page. Hugging Face Spaces runs it on port 7860.
+# One container: FastAPI app + MCP server + web page. The host sets PORT (Render: 10000).
 FROM python:3.12-slim
 
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
+# WORKDIR makes the folder as root; without DATABASE_URL the app writes its SQLite file here.
+RUN chown user .
 
 COPY --chown=user requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
