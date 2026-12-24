@@ -200,7 +200,7 @@ def main() -> None:
     intents = intents[: args.limit]
 
     results, raw = [], []
-    with httpx.Client(base_url=args.base_url, timeout=60) as client:
+    with httpx.Client(base_url=args.base_url, timeout=150) as client:  # the app may wait 65 s for quota
         for n, intent in enumerate(intents, 1):
             try:
                 run = run_intent(client, intent)

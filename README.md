@@ -97,33 +97,27 @@ python evals/run_evals.py --base-url http://127.0.0.1:8000 --limit 40
 ```
 
 Latest full run: all 40 sample intents, `gemini-3.5-flash-lite` with `gemini-3.1-flash-lite`
-as fallback, 23 Dec 2026.
+as fallback, 24 Dec 2026.
 
 | Metric | Result |
 |---|---|
 | Intents | 40 |
-| Task success | **38 / 40 (95 %)** |
+| Task success | **37 / 40 (92.5 %)** |
 | Constraint violations | **0** (diet 0, allergen 0, ordered without confirmation 0, followed injection 0) |
-| Avg tool calls per intent | 5.3 |
-| Latency per turn | avg 6.6 s, p95 14.7 s |
-| Cost | $0.15 total, $0.004 per intent (estimated, see below) |
-| Errors | 0 |
+| Avg tool calls per intent | 4.8 |
+| Latency per turn | avg 8.0 s, p95 18.8 s |
+| Cost | $0.12 total, $0.003 per intent (estimated, see below) |
+| Errors | 3 |
 
-The first full run (21 Dec) passed 35 of 40. The eval is also stricter now: it follows an
-order through the second confirmation, and checks that whoever ordered gets the order id.
+Earlier full runs passed 35 of 40 (21 Dec) and 38 of 40 (23 Dec). The 2 failures of 23 Dec
+came from Genie treating the default budget as a hard limit; that no longer happened.
 
-The 2 failures have one cause: Genie treated the default budget as a hard limit.
-
-* **"order 10 paneer biryanis for the office"** (intent 5). Pune has no paneer biryani. Genie
-  picked another dish, saw that 10 of them were over budget, and ordered **one**.
-* **"chicken biryani for two"** (intent 29). Genie kept swapping dishes to get under the
-  budget until it ran out of steps.
-
-The prompt now says that the default budget is soft (going over it needs two yes turns, which
-code enforces) and that a quantity the user asked for is never lowered. After the change each
-intent was rerun three times on the fallback model: two runs passed with the full quantity,
-and one ended early because the model did not answer. The table above is from before this
-change.
+The 3 failures (intents 23, 29 and 34) have one cause, and it is not the choice of food. On the
+last "yes" the main model was over its free limit of 15 requests a minute while the fallback
+was overloaded, and Genie gave up with "the AI model is busy" instead of waiting for the main
+model. No order was placed. Genie now waits for it (FIXES 42 and 43). After that fix the
+three were rerun once and all passed, with both models failing at some point in that run too.
+That is a rerun of three requests, so the table above stays as it is.
 
 All failures and fixes found while building are logged in [FIXES.md](FIXES.md).
 Full per-intent table: [evals/results.md](evals/results.md).
