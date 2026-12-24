@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from app import agent
@@ -151,3 +152,32 @@ def test_waits_for_the_minute_limit_when_no_model_has_quota(server, monkeypatch)
     assert shown == "Hello!"
     assert [e for e in events if e["type"] == "notice"]  # the user is told why it takes so long
     assert len(waits) == 1 and 15 < waits[0] <= 20  # until the first one is back, not the last
+
+
+OVER_LIMIT = genai_errors.ClientError(429, {"error": {"message": "PerMinute 'retryDelay': '30s'"}})
+OVERLOADED = genai_errors.ServerError(503, {"error": {"message": "high demand"}})
+
+
+@pytest.mark.parametrize("known, scripts", [
+    (True, [[OVERLOADED]]),                 # we knew about the limit, so only the fallback was asked
+    (False, [[OVER_LIMIT], [OVERLOADED]]),  # the limit is reached in this very turn
+])
+def test_waits_for_the_main_model_when_the_fallback_fails(server, monkeypatch, known, scripts):
+    now = [1000.0]
+    asked = []
+
+    async def sleep(seconds):
+        now[0] += seconds - 0.02  # a real sleep may end a little early
+
+    class Recorder(ScriptedModel):
+        async def generate_content_stream(self, model, **kw):
+            asked.append(model)
+            return await super().generate_content_stream(**kw)
+
+    monkeypatch.setattr(sys.modules[__name__], "ScriptedModel", Recorder)
+    monkeypatch.setattr(agent, "asyncio", SimpleNamespace(sleep=sleep, TimeoutError=TimeoutError))
+    monkeypatch.setattr(agent, "time", SimpleNamespace(time=lambda: now[0], perf_counter=time.perf_counter))
+    monkeypatch.setattr(agent, "_exhausted_until", {agent.GEMINI_MODEL: now[0] + 30} if known else {})
+    _, shown = play(eval_token(server), Conversation(id="c", user_id=1), "hi", *scripts, [text("Hello!")])
+    assert shown == "Hello!"
+    assert asked[-1] == agent.GEMINI_MODEL and 25 < now[0] - 1000 < 35

@@ -289,12 +289,20 @@ class Genie:
         models: list[str] = []
         for i in itertools.count():
             if i == len(models):
-                wait = max(_ready_in(chain), 5 if i else 0)
+                wait = _ready_in(chain)
+                if i:
+                    # The other models are down. One that is only over its minute limit is the
+                    # better bet, and we know when it is back, so wait for that one.
+                    limited = [m for m in chain if _ready_in([m]) > 0]
+                    if limited and _ready_in(limited) <= MAX_QUOTA_WAIT_S:
+                        wait = _ready_in(limited)
+                    wait = max(wait, 5)
                 if 0 < wait <= MAX_QUOTA_WAIT_S:
                     if wait > 5:
                         yield Waiting(round(wait))
                     await asyncio.sleep(wait)
-                models += [m for m in chain if _exhausted_until.get(m, 0) <= time.time()] or chain
+                # One second of slack: sleep() may return a little early.
+                models += [m for m in chain if _ready_in([m]) < 1] or chain
                 last_round = i > 0
             model = models[i]
             is_last = last_round and i == len(models) - 1
