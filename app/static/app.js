@@ -274,6 +274,7 @@ async function send(text) {
         }
         case "cart": renderCart(ev.cart); break;
         case "order": renderOrder(ev.order); if (ev.order.status !== "CANCELLED") track(ev.order.order_id); break;
+        case "notice":
         case "error": addMessage("system", ev.message); break;
         case "done": if (bubble) bubble.classList.remove("typing"); break;
       }

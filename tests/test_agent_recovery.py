@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -134,3 +135,19 @@ def test_a_reply_with_the_order_id_is_left_alone(previewed, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "ScriptedModel", Echo)
     events, shown = play(token, conv, "yes", PLACE, [])
     assert shown == "Done: " + order_id(events)
+
+
+def test_waits_for_the_minute_limit_when_no_model_has_quota(server, monkeypatch):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        monkeypatch.setattr(agent, "_exhausted_until", {})  # the minute has passed
+
+    monkeypatch.setattr(agent, "asyncio", SimpleNamespace(sleep=sleep))
+    chain = [agent.GEMINI_MODEL, *agent.GEMINI_FALLBACK_MODELS]
+    monkeypatch.setattr(agent, "_exhausted_until", {m: time.time() + 20 + i for i, m in enumerate(chain)})
+    events, shown = play(eval_token(server), Conversation(id="c", user_id=1), "hi", [text("Hello!")])
+    assert shown == "Hello!"
+    assert [e for e in events if e["type"] == "notice"]  # the user is told why it takes so long
+    assert len(waits) == 1 and 15 < waits[0] <= 20  # until the first one is back, not the last

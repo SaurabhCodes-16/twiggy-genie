@@ -68,8 +68,9 @@ def test_daily_quota_skips_model_but_minute_limit_does_not():
     agent._note_quota("model-a", "429 ... 'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' ... 'retryDelay': '3600s'")
     agent._note_quota("model-b", "429 ... 'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier'")
     assert agent._exhausted_until["model-a"] > time.time() + 3000
-    assert "model-b" not in agent._exhausted_until
+    assert 20 < agent._ready_in(["model-a", "model-b"]) <= 30  # a per-minute limit ends soon
     agent._exhausted_until.pop("model-a")
+    agent._exhausted_until.pop("model-b")
 
 
 def test_timeouts_are_recognised():

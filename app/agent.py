@@ -14,6 +14,7 @@ whether a risky call may run:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import re
@@ -22,7 +23,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NamedTuple
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -58,18 +59,33 @@ _NOT_YES = re.compile(r"\b(no|nope|not|nahi|nahin|mat|don'?t|cancel|wait|stop|bu
 
 
 MODEL_TIMEOUT_MS = 25_000
+MAX_QUOTA_WAIT_S = 65  # the free tier counts requests per minute, so waiting a minute helps
 RESTART = object()  # yielded by Genie._stream when a model died mid-reply and another one takes over
 
-# Models whose free-tier DAILY quota is used up, and when to try them again. Without this,
-# every turn first waits on a model that will refuse anyway.
+
+class Waiting(NamedTuple):
+    """Yielded by Genie._stream before a wait long enough that the user should know about it."""
+    seconds: int
+
+
+# Models that are out of free-tier quota, and when to try them again. Without this, every turn
+# first asks a model that will refuse anyway.
 _exhausted_until: dict[str, float] = {}
 
 
 def _note_quota(model: str, message: str) -> None:
-    if "PerDay" not in message:
-        return  # a per-minute limit: worth trying again soon
+    """Remember how long this model will refuse: Gemini says so in retryDelay."""
     m = re.search(r"retryDelay'?:\s*'(\d+)s", message)
-    _exhausted_until[model] = time.time() + (int(m.group(1)) if m else 3600)
+    default = 3600 if "PerDay" in message else 30
+    seconds = int(m.group(1)) + 1 if m else default
+    _exhausted_until[model] = time.time() + seconds
+    log.warning("%s is out of quota for %d s (%s)", model, seconds,
+                "daily" if "PerDay" in message else "per minute")
+
+
+def _ready_in(models: list[str]) -> float:
+    """Seconds until the first of these models has quota again."""
+    return max(0.0, min(_exhausted_until.get(m, 0) for m in models) - time.time())
 
 
 def _is_timeout(e: BaseException) -> bool:
@@ -268,11 +284,20 @@ class Genie:
         its first chunk we yield RESTART and switch too: the caller drops the unfinished text.
         That is safe because tool calls only run after a response is complete."""
         chain = [GEMINI_MODEL, *[m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]]
-        chain = [m for m in chain if _exhausted_until.get(m, 0) <= time.time()] or chain
-        models = chain + chain  # a second round, after a short wait, for per-minute limits
-        for i, model in enumerate(models):
-            if i == len(chain):
-                await asyncio.sleep(5)
+        # Two rounds. Each one skips models without quota; if none has any, it waits for the
+        # first to get some back, unless that takes too long.
+        models: list[str] = []
+        for i in itertools.count():
+            if i == len(models):
+                wait = max(_ready_in(chain), 5 if i else 0)
+                if 0 < wait <= MAX_QUOTA_WAIT_S:
+                    if wait > 5:
+                        yield Waiting(round(wait))
+                    await asyncio.sleep(wait)
+                models += [m for m in chain if _exhausted_until.get(m, 0) <= time.time()] or chain
+                last_round = i > 0
+            model = models[i]
+            is_last = last_round and i == len(models) - 1
             started = False
             last_usage = None
             try:
@@ -289,7 +314,7 @@ class Genie:
                 retryable = e.code in (429, 500, 502, 503, 504)
                 if e.code == 429:
                     _note_quota(model, str(e))
-                if not retryable or i == len(models) - 1:
+                if not retryable or is_last:
                     raise
                 if started:
                     yield RESTART
@@ -297,7 +322,7 @@ class Genie:
                 continue
             except Exception as e:
                 # A model that hangs is as useless as one that is overloaded: try the next one.
-                if not _is_timeout(e) or i == len(models) - 1:
+                if not _is_timeout(e) or is_last:
                     raise
                 if started:
                     yield RESTART
@@ -362,6 +387,10 @@ class Genie:
                         if part is RESTART:
                             parts, said = [], before
                             yield {"type": "text_reset", "text": said}
+                            continue
+                        if isinstance(part, Waiting):
+                            yield {"type": "notice", "message": "The free AI model is at its per-minute limit. "
+                                   f"Genie will go on by itself in about {part.seconds} seconds."}
                             continue
                         parts.append(part)
                         if part.text and not part.thought:
