@@ -1,14 +1,3 @@
----
-title: Twiggy Genie
-emoji: 🧞
-colorFrom: yellow
-colorTo: red
-sdk: docker
-app_port: 7860
-pinned: false
-short_description: Order food from any AI assistant over MCP
----
-
 # Twiggy Genie
 
 Order food from any AI assistant, over MCP. India AI Open, Round 2, AI Engineer (Build).
@@ -168,8 +157,12 @@ real HTTP. The Genie gate has its own tests (no model calls).
 
 ## Deploy
 
-One Docker container (`Dockerfile`, port 7860) on Hugging Face Spaces, with Postgres on Neon:
-set the Space secrets `GEMINI_API_KEY` and `DATABASE_URL`.
+One Docker container on Render's free plan, with Postgres on Neon's free plan. `render.yaml`
+describes the service: in Render, **New > Blueprint**, pick this repo, and enter
+`GEMINI_API_KEY` and `DATABASE_URL`.
+
+A free Render service sleeps after 15 minutes without traffic, and the next visit takes about a
+minute to wake it. Accounts, carts and orders are in Postgres, so they survive; open chats don't.
 
 ## Layout
 

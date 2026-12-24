@@ -124,9 +124,10 @@ cart). Ordering itself is never the model's call alone: the gate above decides.
   good as the larger flash model on our intents, at about 1 s per call instead of tens of
   seconds. `_stream` falls back to `GEMINI_FALLBACK_MODELS` on 429, 5xx or a timeout. If a
   model dies mid-reply, a `text_reset` event drops the unfinished text first, so a reply is never
-  shown twice; tool calls run only after a response is complete, so none runs twice. A model whose free-tier daily
-  quota is used up is skipped until its reset. If a turn fails anyway, its half-finished
-  history is rolled back so the chat keeps working.
+  shown twice; tool calls run only after a response is complete, so none runs twice. A model
+  whose free-tier daily quota is used up is skipped until its reset. If every model is at its
+  per-minute limit, Genie waits as long as Gemini asks (at most 65 s) and shows a notice. If a
+  turn fails anyway, its half-finished history is rolled back so the chat keeps working.
 * **A placed order is always confirmed.** If the reply after `place_order` lacks the order id, or
   the model fails at that point, Genie writes the confirmation from the order data.
 * **Search tells the truth about empty results.** When dishes are hidden for diet or
@@ -134,9 +135,13 @@ cart). Ordering itself is never the model's call alone: the gate above decides.
   soy)…"), so Genie explains the real reason instead of guessing "closed".
 * **Conversations** are kept in memory (last 500). A restart loses chat history, but not carts
   or orders, which are in the database.
+* **Hosting.** One container on Render, Postgres on Neon, both on free plans. The health check
+  (`/api/ping`) does not touch the database, so Neon can sleep and its monthly hours last.
 
 ## Limits and next steps
 
+* The free Gemini tier is the bottleneck: 15 requests a minute and 500 a day per model, and a
+  message takes 3 to 6. A paid key removes this without code changes.
 * Conversation memory is per process; for several replicas it would move to the database or Redis.
 * Allergen detection relies on the dataset's allergen lists; unknown allergen names are kept
   and matched literally, never dropped.
