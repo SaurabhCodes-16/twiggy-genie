@@ -58,6 +58,11 @@ _NOT_YES = re.compile(r"\b(no|nope|not|nahi|nahin|mat|don'?t|cancel|wait|stop|bu
                       re.IGNORECASE)
 
 
+# A key with a value, as in a tool result: "status":"PLACED". Two of them are not a sentence.
+_JSON_PAIR = re.compile(r'"\w+"\s*:\s*(?:"|\[|\{|-?\d|true|false|null)')
+_NOT_A_WORD = re.compile(r'[/\\_:{}\[\]"=<>|]')
+LOST_REPLY = "Sorry, my reply got lost on the way. Please send your last message once more."
+
 MODEL_TIMEOUT_MS = 25_000
 MAX_QUOTA_WAIT_S = 65  # the free tier counts requests per minute, so waiting a minute helps
 RESTART = object()  # yielded by Genie._stream when a model died mid-reply and another one takes over
@@ -109,6 +114,15 @@ def price_cap(text: str) -> int | None:
 def is_yes(text: str) -> bool:
     """A clear yes, with nothing that takes it back ('yes but...', 'ok wait')."""
     return bool(_YES.search(text)) and not _NOT_YES.search(text)
+
+
+def looks_broken(reply: str) -> bool:
+    """A reply nobody can read. The model now and then writes a scrap of a tool result
+    instead of a sentence: "/data", "_id:ord_abc_", or a piece of JSON. Or nothing at all."""
+    words = reply.split()
+    if len(words) < 2:  # "Done!" is a reply; "", "00", one stray character or "/data" is not
+        return not words or sum(c.isalpha() for c in words[0]) < 2 or bool(_NOT_A_WORD.search(words[0]))
+    return len(_JSON_PAIR.findall(reply)) >= 2
 
 
 @dataclass
@@ -387,6 +401,7 @@ class Genie:
             said = ""  # the reply so far, over all model calls of this turn
             placed: dict[str, Any] | None = None  # the order placed in this turn, if any
             told_from = 0  # where in `said` the text after that order starts
+            asked_again = False  # an unreadable last reply is asked for once more
             for _ in range(MAX_STEPS):
                 parts: list[types.Part] = []
                 before = said
@@ -412,12 +427,28 @@ class Genie:
                     said = before
                     yield {"type": "text_reset", "text": said}
                     break
-                if not parts:
+                calls = [p.function_call for p in parts if p.function_call]
+                if not calls:  # the model's last word for this turn
+                    last = said[len(before):]
+                    # After an order, code writes the confirmation itself (below). Otherwise an
+                    # unreadable reply is dropped and asked for once more. Saying nothing more
+                    # is fine when the model already spoke in this turn.
+                    if placed is None and looks_broken(last) and (last.strip() or not before.strip()):
+                        log.warning("unreadable reply dropped: %r", last[:200])
+                        said = before
+                        yield {"type": "text_reset", "text": said}
+                        if not asked_again:
+                            asked_again = True
+                            continue
+                        parts = []
+                        if not said.strip():  # the user got nothing readable in this turn: say so
+                            parts = [types.Part(text=LOST_REPLY)]
+                            said += LOST_REPLY
+                            yield {"type": "text", "delta": LOST_REPLY}
+                    if parts:
+                        conv.history.append(types.Content(role="model", parts=parts))
                     break
                 conv.history.append(types.Content(role="model", parts=parts))
-                calls = [p.function_call for p in parts if p.function_call]
-                if not calls:
-                    break
 
                 responses = []
                 for call in calls:
@@ -441,14 +472,14 @@ class Genie:
             else:
                 yield {"type": "text", "delta": "\n(I stopped after too many steps. Please try again.)"}
 
-            if placed and placed["order_id"] not in said[told_from:]:
+            if placed and (placed["order_id"] not in said[told_from:] or looks_broken(said[told_from:])):
                 # The user must always learn that an order went through, whatever the model wrote.
                 note = order_note(placed)
                 reply = said[told_from:].strip()
-                if len(reply) >= 20:  # a real sentence that only lacks the order id: keep it
+                if len(reply) >= 20 and not looks_broken(reply):  # a sentence that only lacks the id
                     yield {"type": "text", "delta": "\n\n" + note}
                     note = reply + "\n\n" + note
-                else:  # nothing, or a stray token
+                else:  # nothing, a stray token, or a scrap of the tool result
                     yield {"type": "text_reset", "text": said[:told_from]}
                     yield {"type": "text", "delta": note}
                 if conv.history[-1].role == "model":

@@ -105,9 +105,57 @@ def test_tool_calls_of_an_unfinished_response_do_not_run(server):
     assert not [e for e in events if e["type"] == "tool_call"]
 
 
-def test_a_placed_order_is_confirmed_when_the_reply_is_garbage(previewed):
-    events, shown = play(*previewed, "yes", PLACE, [text("\t쎈")])
-    assert order_id(events) in shown and "쎈" not in shown
+JSON_SCRAP = '000005Z","restaurant_id":"R076","status":"PLACED","timeline":[{"done":true}],"total":572}'
+
+
+@pytest.mark.parametrize("reply, good", [
+    ("Hello! What would you like to eat?", True),
+    ("Done!", True),
+    ("ठीक है, ऑर्डर कर दिया।", True),
+    ("Your order is placed.\n\n- **Order ID:** ord_q-Wi6FZk3XAe\n- **Total:** ₹184", True),
+    ('I looked for "Spice House 7": nothing by that name in Bengaluru.', True),
+    ("", False),
+    ("\t쎈", False),
+    ("00\n", False),                     # eval of 21 Dec, intent 12
+    ("/data", False),                    # eval of 25 Dec, intent 28
+    ("_id:ord_q-Wi6FZk3XAe_", False),    # intent 26
+    (JSON_SCRAP, False),                 # intent 22
+])
+def test_looks_broken(reply, good):
+    assert agent.looks_broken(reply) is not good
+
+
+@pytest.mark.parametrize("scrap", [[text("/data")], [text(JSON_SCRAP)], []])
+def test_an_unreadable_reply_is_asked_for_again(server, scrap):
+    conv = Conversation(id="c", user_id=1)
+    events, shown = play(eval_token(server), conv, "a veg dinner", [call("search_restaurants", veg_only=True)],
+                         scrap, [text("How about a Masala Dosa?")])
+    assert shown == "How about a Masala Dosa?"
+    assert conv.history[-1].parts[0].text == shown  # the scrap is not kept in the chat either
+    assert len([e for e in events if e["type"] == "tool_call"]) == 1  # the search did not run twice
+
+
+def test_two_unreadable_replies_end_with_an_apology(server):
+    conv = Conversation(id="c", user_id=1)
+    _, shown = play(eval_token(server), conv, "hi", [text("/data")], [text("/data")])
+    assert shown == agent.LOST_REPLY
+    assert [c.parts[0].text for c in conv.history] == ["hi", agent.LOST_REPLY]  # the chat can go on
+    _, shown = play(eval_token(server), conv, "hi", [text("Hello!")])
+    assert shown == "Hello!"
+
+
+def test_saying_nothing_more_after_a_real_sentence_is_fine(server):
+    conv = Conversation(id="c", user_id=1)
+    _, shown = play(eval_token(server), conv, "what is in my cart",
+                    [text("Your cart is empty. What would you like?"), call("view_cart")], [])
+    assert shown == "Your cart is empty. What would you like?"
+
+
+@pytest.mark.parametrize("scrap", ["\t쎈", JSON_SCRAP, "/data"])
+def test_a_placed_order_is_confirmed_when_the_reply_is_garbage(previewed, scrap):
+    events, shown = play(*previewed, "yes", PLACE, [text(scrap)])
+    assert shown.startswith("Your order is placed.") and order_id(events) in shown
+    assert previewed[1].history[-1].parts[0].text == shown
 
 
 def test_a_placed_order_is_confirmed_when_every_model_fails(previewed):
@@ -121,21 +169,29 @@ def test_a_good_reply_without_the_order_id_is_kept(previewed):
     assert shown.startswith("Order ho gaya") and order_id(events) in shown
 
 
-def test_a_reply_with_the_order_id_is_left_alone(previewed, monkeypatch):
-    monkeypatch.setattr(agent, "order_note", lambda _: pytest.fail("not needed"))
-    token, conv = previewed
+def echo(monkeypatch, reply):
+    """The order id is random, so this model takes it from the tool result: `reply` % id."""
 
     class Echo(ScriptedModel):
-        """The id is random, so this model repeats it from the tool result."""
-
         async def generate_content_stream(self, contents, **kw):
             if len(self.scripts) == 1:
-                self.scripts[0] = [text("Done: " + contents[-1].parts[0].function_response.response["order_id"])]
+                self.scripts[0] = [text(reply % contents[-1].parts[0].function_response.response["order_id"])]
             return await super().generate_content_stream(**kw)
 
     monkeypatch.setattr(sys.modules[__name__], "ScriptedModel", Echo)
-    events, shown = play(token, conv, "yes", PLACE, [])
+
+
+def test_a_reply_with_the_order_id_is_left_alone(previewed, monkeypatch):
+    monkeypatch.setattr(agent, "order_note", lambda _: pytest.fail("not needed"))
+    echo(monkeypatch, "Done: %s")
+    events, shown = play(*previewed, "yes", PLACE, [])
     assert shown == "Done: " + order_id(events)
+
+
+def test_a_scrap_with_the_order_id_in_it_is_still_replaced(previewed, monkeypatch):
+    echo(monkeypatch, "_id:%s_")  # eval of 25 Dec, intent 26: the old check saw the id and was content
+    events, shown = play(*previewed, "yes", PLACE, [])
+    assert shown.startswith("Your order is placed.") and order_id(events) in shown and "_id:" not in shown
 
 
 def test_waits_for_the_minute_limit_when_no_model_has_quota(server, monkeypatch):

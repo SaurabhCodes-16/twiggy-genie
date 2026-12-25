@@ -128,8 +128,11 @@ cart). Ordering itself is never the model's call alone: the gate above decides.
   whose free-tier daily quota is used up is skipped until its reset. If every model is at its
   per-minute limit, Genie waits as long as Gemini asks (at most 65 s) and shows a notice. If a
   turn fails anyway, its half-finished history is rolled back so the chat keeps working.
-* **A placed order is always confirmed.** If the reply after `place_order` lacks the order id, or
-  the model fails at that point, Genie writes the confirmation from the order data.
+* **A placed order is always confirmed.** If the reply after `place_order` lacks the order id, is
+  unreadable, or the model fails at that point, Genie writes the confirmation from the order data.
+* **An unreadable reply is not left standing.** About 1 reply in 100 is a scrap of a tool result
+  (`/data`, a piece of JSON) instead of a sentence. Genie drops it and asks the model once more;
+  if that fails too, it says so and asks the user to send the message again.
 * **Search tells the truth about empty results.** When dishes are hidden for diet or
   allergens, search says so in `note` ("2 matching dishes hidden: Veg Manchurian (contains
   soy)…"), so Genie explains the real reason instead of guessing "closed".
