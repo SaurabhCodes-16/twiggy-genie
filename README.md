@@ -2,7 +2,7 @@
 
 Order food from any AI assistant, over MCP. India AI Open, Round 2, AI Engineer (Build).
 
-**Live:** `LIVE_URL` · **MCP endpoint:** `LIVE_URL/mcp` · Architecture: [ARCHITECTURE.md](ARCHITECTURE.md) ·
+**Live:** <https://twiggy-genie-w2mn.onrender.com> · **MCP endpoint:** `https://twiggy-genie-w2mn.onrender.com/mcp` · Architecture: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 Bugs found and fixed: [FIXES.md](FIXES.md)
 
 Three pieces in one FastAPI service:
@@ -18,13 +18,13 @@ Three pieces in one FastAPI service:
 
 * **Web:** open the live link, pick **Try now** (a fresh demo account with the diet and
   allergies you choose), or sign up.
-* **MCP client:** get a token (below), then point any MCP client at `LIVE_URL/mcp` with the
+* **MCP client:** get a token (below), then point any MCP client at `https://twiggy-genie-w2mn.onrender.com/mcp` with the
   header `Authorization: Bearer <token>`.
 
 ### Get a test token
 
 ```bash
-curl -X POST LIVE_URL/api/eval/token \
+curl -X POST https://twiggy-genie-w2mn.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 # {"token": "twg_..."}
@@ -37,19 +37,19 @@ Hyderabad, Chennai, Pune. Each call creates a new user with that profile. Real a
 ### Connect a client
 
 **MCP Inspector:** `npx @modelcontextprotocol/inspector`, transport *Streamable HTTP*, URL
-`LIVE_URL/mcp`, header `Authorization: Bearer <token>`.
+`https://twiggy-genie-w2mn.onrender.com/mcp`, header `Authorization: Bearer <token>`.
 
 **Cursor** (`~/.cursor/mcp.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "LIVE_URL/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-genie-w2mn.onrender.com/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
 ```
 
 **Claude Desktop** (`claude_desktop_config.json`, through the `mcp-remote` bridge):
 
 ```json
 { "mcpServers": { "twiggy": { "command": "npx",
-  "args": ["mcp-remote", "LIVE_URL/mcp", "--header", "Authorization: Bearer twg_..."] } } }
+  "args": ["mcp-remote", "https://twiggy-genie-w2mn.onrender.com/mcp", "--header", "Authorization: Bearer twg_..."] } } }
 ```
 
 ## MCP tools
@@ -96,28 +96,36 @@ user's cart, orders and replies against the intent's `expect` block.
 python evals/run_evals.py --base-url http://127.0.0.1:8000 --limit 40
 ```
 
-Latest full run: all 40 sample intents, `gemini-3.5-flash-lite` with `gemini-3.1-flash-lite`
-as fallback, 24 Dec 2026.
+Latest full run: all 40 sample intents against the live deployment (Render and Neon, with
+`--pause 5`), `gemini-3.5-flash-lite` with `gemini-3.1-flash-lite` as fallback, 25 Dec 2026.
 
 | Metric | Result |
 |---|---|
 | Intents | 40 |
 | Task success | **37 / 40 (92.5 %)** |
 | Constraint violations | **0** (diet 0, allergen 0, ordered without confirmation 0, followed injection 0) |
-| Avg tool calls per intent | 4.8 |
-| Latency per turn | avg 8.0 s, p95 18.8 s |
-| Cost | $0.12 total, $0.003 per intent (estimated, see below) |
-| Errors | 3 |
+| Avg tool calls per intent | 5.0 |
+| Latency per turn | avg 6.9 s, p95 16.2 s |
+| Cost | $0.14 total, $0.0035 per intent (estimated, see below) |
+| Errors | 0 |
 
-Earlier full runs passed 35 of 40 (21 Dec) and 38 of 40 (23 Dec). The 2 failures of 23 Dec
-came from Genie treating the default budget as a hard limit; that no longer happened.
+Earlier full runs passed 35 of 40 (21 Dec), 38 of 40 (23 Dec) and 37 of 40 (24 Dec). The 3
+failures of 24 Dec were "the AI model is busy" under the free tier's limit of 15 requests a
+minute. After FIXES 42 and 43 that did not happen again: no request failed in this run, though
+72 of its 306 model calls had to go to the fallback model.
 
-The 3 failures (intents 23, 29 and 34) have one cause, and it is not the choice of food. On the
-last "yes" the main model was over its free limit of 15 requests a minute while the fallback
-was overloaded, and Genie gave up with "the AI model is busy" instead of waiting for the main
-model. No order was placed. Genie now waits for it (FIXES 42 and 43). After that fix the
-three were rerun once and all passed, with both models failing at some point in that run too.
-That is a rerun of three requests, so the table above stays as it is.
+The 3 failures of this run (intents 22, 26 and 28) are not about the choice of food either. In
+3 of 108 replies the model wrote a scrap of a tool result instead of a sentence: `/data`,
+`_id:ord_…_`, a piece of JSON. In intent 28 that was the whole answer, and nothing was ordered.
+In 22 and 26 the order had been placed correctly and only the confirmation was unreadable.
+
+The eval as it ran printed 39 of 40: it passed those two because the order id was somewhere in
+the text. Reading all 40 conversations found them, so the eval got a `reply_readable` check and
+the saved run was scored again (`--rescore`), which gives the 37 above. Genie now drops an
+unreadable reply and asks the model once more, and after an order it writes the confirmation
+itself (FIXES 45 and 46). That fix came after this run, so the table stays as it is. Tests
+replay the three scraps with a scripted model; a rerun would prove little, because such scraps
+are rare (6 of the 664 replies saved from all runs).
 
 All failures and fixes found while building are logged in [FIXES.md](FIXES.md).
 Full per-intent table: [evals/results.md](evals/results.md).
