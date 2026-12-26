@@ -135,6 +135,28 @@ Full per-intent table: [evals/results.md](evals/results.md).
 cost is $0. Latency is dominated by the model. The free tier allows about 500 requests a day
 per model, which is the main reason for the fallback chain.
 
+## AI usage
+
+**While building:** I used Claude, Anthropic's AI model, for coding and debugging. 16 of the
+first 19 commits credit it as co-author. They cover the commerce rules, MCP server, Genie agent,
+evals, deployment and docs.
+
+**Why I used it:** My end goal is to build something useful. What drives me to use AI is having a
+tool that increases my efficiency and implements my ideas, by my own estimate, 10x faster than I
+could alone.
+
+**My part:** I monitored the work constantly, tested it and set benchmarks throughout the build.
+Full 40-intent eval runs from 21, 23, 24 and 25 December are reported under [Evals](#evals).
+
+**Inside the product:** Genie uses Gemini (`gemini-3.5-flash-lite`, with `gemini-3.1-flash-lite`
+as fallback) to understand requests, choose MCP tools and write replies. The rules for diet,
+allergens, closed restaurants and order confirmation are enforced in code, so they don't depend
+on the model.
+
+**How the output was checked:** The repo has an automated test suite and a 40-intent eval.
+[FIXES.md](FIXES.md) logs the errors found, including Genie's own mistakes, and how each was
+fixed.
+
 ## Run locally
 
 ```bash
